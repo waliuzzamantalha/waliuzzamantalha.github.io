@@ -196,7 +196,7 @@
           <div id="work-editor-view" class="hidden">
             <button class="btn btn-outline btn-small" type="button" id="work-back">← All works</button>
             <h2 id="work-editor-title">Edit work</h2>
-            <form id="form-work" class="admin-grid">
+            <form id="form-work" class="admin-grid" novalidate>
               <input type="hidden" id="work-id" />
               <div class="form-row">
                 <label for="work-title">Title</label>
@@ -204,7 +204,7 @@
               </div>
               <div class="form-row">
                 <label for="work-card-desc">Homepage short description</label>
-                <textarea id="work-card-desc" rows="3" required></textarea>
+                <textarea id="work-card-desc" rows="3"></textarea>
               </div>
               <div class="form-row">
                 <label for="work-tools">Tools line</label>
@@ -304,6 +304,10 @@
           <h2>Settings &amp; backup</h2>
           <p class="admin-note">Portfolio edits stay in this browser until you export a backup. Sign-in uses Firebase Authentication. Changing your password here updates your Firebase admin account.</p>
           <div class="admin-grid">
+            <div>
+              <p class="admin-note" id="storage-meter"></p>
+              <button class="btn btn-outline" type="button" id="shrink-images">Shrink stored images</button>
+            </div>
             <div>
               <button class="btn btn-outline" type="button" id="export-json">Export JSON backup</button>
               <button class="btn btn-outline" type="button" id="import-json-btn">Import JSON</button>

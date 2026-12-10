@@ -318,3 +318,8 @@
     grid-template-columns: 1fr;
   }
 }
+
+.storage-warn {
+  color: #b91c1c;
+  font-weight: 600;
+}

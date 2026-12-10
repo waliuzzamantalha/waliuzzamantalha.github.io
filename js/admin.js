@@ -22,15 +22,63 @@
     if (!el) return;
     el.textContent = message || "";
     el.className = "admin-status " + (ok ? "ok" : message ? "err" : "");
+    if (message && el.scrollIntoView) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   function isSignedIn() {
     return !!(window.AdminAuth && window.AdminAuth.getUser());
   }
 
+  var STORAGE_LIMIT_CHARS = 5242880;
+  var TARGET_CHARS = 150000;
+  var MAX_SIDE = 1280;
+
+  function usageChars() {
+    var n = 0;
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        n += k.length + (localStorage.getItem(k) || "").length;
+      }
+    } catch (err) {}
+    return n;
+  }
+
+  function mb(n) {
+    return (n / 1048576).toFixed(1);
+  }
+
+  function updateStorageMeter() {
+    var el = document.getElementById("storage-meter");
+    if (!el) return;
+    var used = usageChars();
+    var pct = Math.round((used / STORAGE_LIMIT_CHARS) * 100);
+    el.textContent = "Browser storage used: " + mb(used) + " MB of about 5 MB (" + pct + "%).";
+    el.className = "admin-note" + (pct >= 85 ? " storage-warn" : "");
+  }
+
   function persist() {
-    if (!isSignedIn()) return;
-    store.save(data);
+    if (!isSignedIn()) return false;
+    try {
+      store.save(data);
+      updateStorageMeter();
+      return true;
+    } catch (err) {
+      updateStorageMeter();
+      return false;
+    }
+  }
+
+  function commit(statusKey) {
+    if (persist()) return true;
+    status(
+      statusKey,
+      "Could not save: browser storage is full (" +
+        mb(usageChars()) +
+        " MB used of about 5 MB). Open Settings and press \"Shrink stored images\", or use smaller images, then try again.",
+      false
+    );
+    return false;
   }
 
   function setBusy(btn, loading, idleLabel, busyLabel) {
@@ -58,31 +106,52 @@
     return "";
   }
 
+  function compressImage(img) {
+    var scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+    var w = Math.max(1, Math.round(img.width * scale));
+    var h = Math.max(1, Math.round(img.height * scale));
+    var q = 0.82;
+    var out = "";
+    for (var tries = 0; tries < 10; tries++) {
+      var canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      out = canvas.toDataURL("image/jpeg", q);
+      if (out.length <= TARGET_CHARS) break;
+      if (q > 0.55) {
+        q -= 0.07;
+      } else {
+        w = Math.round(w * 0.85);
+        h = Math.round(h * 0.85);
+      }
+    }
+    return out;
+  }
+
+  function shrinkDataUrl(url) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () {
+        resolve(compressImage(img));
+      };
+      img.onerror = function () {
+        resolve(url);
+      };
+      img.src = url;
+    });
+  }
+
   function readFileAsImage(file) {
     return new Promise(function (resolve, reject) {
       if (!file) return resolve("");
       var reader = new FileReader();
       reader.onload = function () {
-        var img = new Image();
-        img.onload = function () {
-          var max = 1400;
-          var w = img.width;
-          var h = img.height;
-          if (w > max) {
-            h = Math.round((h * max) / w);
-            w = max;
-          }
-          var canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          var ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL("image/jpeg", 0.86));
-        };
-        img.onerror = function () {
-          resolve(String(reader.result || ""));
-        };
-        img.src = String(reader.result || "");
+        var raw = String(reader.result || "");
+        shrinkDataUrl(raw).then(resolve);
       };
       reader.onerror = reject;
       reader.readAsDataURL(file);
@@ -90,6 +159,7 @@
   }
 
   function showAdmin() {
+    updateStorageMeter();
     if (loginWrap) loginWrap.classList.add("hidden");
     adminView.classList.remove("hidden");
     fillAll();
@@ -237,9 +307,9 @@
           var tmp = data.projects[i - 1];
           data.projects[i - 1] = data.projects[i];
           data.projects[i] = tmp;
-          persist();
+          var okSave = commit("works");
           renderWorks();
-          status("works", "Order updated.", true);
+          if (okSave) status("works", "Order updated.", true);
         })
       );
       actions.appendChild(
@@ -248,18 +318,18 @@
           var tmp = data.projects[i + 1];
           data.projects[i + 1] = data.projects[i];
           data.projects[i] = tmp;
-          persist();
+          var okSave = commit("works");
           renderWorks();
-          status("works", "Order updated.", true);
+          if (okSave) status("works", "Order updated.", true);
         })
       );
       actions.appendChild(
         btn("Delete", "btn-danger", function () {
           if (!confirm("Delete “" + (project.title || "this work") + "”?")) return;
           data.projects.splice(i, 1);
-          persist();
+          var okSave = commit("works");
           renderWorks();
-          status("works", "Work deleted.", true);
+          if (okSave) status("works", "Work deleted.", true);
         })
       );
       item.appendChild(img);
@@ -574,8 +644,7 @@
     data.hero.typedPhrase = document.getElementById("hero-typed-phrase").value.trim();
     data.hero.introBefore = document.getElementById("hero-before").value.trim();
     data.hero.introAfter = document.getElementById("hero-after").value.trim();
-    persist();
-    status("hero", "Saved. Refresh the public site to see it.", true);
+    if (commit("hero")) status("hero", "Saved. Refresh the public site to see it.", true);
   });
 
   document.getElementById("add-highlight").addEventListener("click", function () {
@@ -599,8 +668,7 @@
     if (photoVal && photoVal !== "(uploaded image)") data.about.photo = photoVal;
     data.about.photoAlt = document.getElementById("about-photo-alt").value.trim();
     data.about.lead = document.getElementById("about-lead").value.trim();
-    persist();
-    status("about", "Saved.", true);
+    if (commit("about")) status("about", "Saved.", true);
   });
 
   document.getElementById("add-skill").addEventListener("click", function () {
@@ -613,8 +681,7 @@
     e.preventDefault();
     data.skills.heading = document.getElementById("skills-heading-input").value.trim();
     data.skills.sub = document.getElementById("skills-sub-input").value.trim();
-    persist();
-    status("skills", "Saved.", true);
+    if (commit("skills")) status("skills", "Saved.", true);
   });
 
   document.getElementById("add-work").addEventListener("click", function () {
@@ -639,6 +706,7 @@
 
   document.getElementById("form-work").addEventListener("submit", function (e) {
     e.preventDefault();
+    try {
     var title = document.getElementById("work-title").value.trim();
     if (!title) {
       status("work-editor", "Title is required.", false);
@@ -675,13 +743,20 @@
       liveUrl: document.getElementById("work-live").value.trim(),
       sourceUrl: document.getElementById("work-source").value.trim(),
     };
+    var prevProjects = data.projects.slice();
     if (editingIndex < 0) data.projects.unshift(project);
     else data.projects[editingIndex] = project;
-    persist();
+    if (!commit("work-editor")) {
+      data.projects = prevProjects;
+      return;
+    }
     delete imageField.dataset.upload;
     status("work-editor", "Work saved. It now shows on the homepage.", true);
     renderWorks();
     setTimeout(showList, 500);
+    } catch (err) {
+      status("work-editor", "Could not save: " + ((err && err.message) || "unknown error"), false);
+    }
   });
 
   document.getElementById("form-contact").addEventListener("submit", function (e) {
@@ -692,8 +767,54 @@
     data.contact.linkedinLabel = document.getElementById("contact-linkedin-label").value.trim();
     data.contact.whatsappDigits = document.getElementById("contact-wa").value.replace(/\D/g, "");
     data.contact.whatsappDisplay = document.getElementById("contact-wa-display").value.trim();
-    persist();
-    status("contact", "Saved.", true);
+    if (commit("contact")) status("contact", "Saved.", true);
+  });
+
+  document.getElementById("shrink-images").addEventListener("click", function () {
+    var btn = this;
+    var holders = [];
+    (function walk(o) {
+      if (!o || typeof o !== "object") return;
+      Object.keys(o).forEach(function (k) {
+        var v = o[k];
+        if (typeof v === "string") {
+          if (v.indexOf("data:image") === 0 && v.length > TARGET_CHARS) holders.push([o, k]);
+        } else {
+          walk(v);
+        }
+      });
+    })(data);
+    if (!holders.length) {
+      status("settings", "Stored images are already small.", true);
+      return;
+    }
+    btn.disabled = true;
+    status("settings", "Shrinking " + holders.length + " images…", true);
+    var before = JSON.stringify(data).length;
+    var chain = Promise.resolve();
+    holders.forEach(function (h) {
+      chain = chain.then(function () {
+        return shrinkDataUrl(h[0][h[1]]).then(function (u) {
+          if (u.length < h[0][h[1]].length) h[0][h[1]] = u;
+        });
+      });
+    });
+    chain
+      .then(function () {
+        btn.disabled = false;
+        if (commit("settings")) {
+          status(
+            "settings",
+            "Shrunk " + holders.length + " images: " + mb(before) + " MB → " + mb(JSON.stringify(data).length) + " MB.",
+            true
+          );
+          renderWorks();
+        }
+      })
+      .catch(function () {
+        btn.disabled = false;
+        status("settings", "Could not shrink the images.", false);
+      });
   });
 
   document.getElementById("export-json").addEventListener("click", function () {
@@ -718,8 +839,12 @@
       try {
         var parsed = JSON.parse(String(reader.result || ""));
         if (!parsed || !Array.isArray(parsed.projects)) throw new Error("Invalid file");
+        var beforeImport = data;
         data = parsed;
-        persist();
+        if (!commit("settings")) {
+          data = beforeImport;
+          return;
+        }
         fillAll();
         renderWorks();
         status("settings", "Imported. Content updated.", true);
