@@ -51,22 +51,72 @@
   function updateStorageMeter() {
     var el = document.getElementById("storage-meter");
     if (!el) return;
-    var used = usageChars();
-    var pct = Math.round((used / STORAGE_LIMIT_CHARS) * 100);
-    el.textContent = "Browser storage used: " + mb(used) + " MB of about 5 MB (" + pct + "%).";
-    el.className = "admin-note" + (pct >= 85 ? " storage-warn" : "");
+    el.textContent = "Saved content: " + mb(JSON.stringify(data).length) + " MB. There is no 5 MB limit.";
+    el.className = "admin-note";
   }
+
+  /* The full draft lives in IndexedDB, which holds far more than localStorage. */
+  function draftStore(mode, run) {
+    return new Promise(function (resolve, reject) {
+      var open = indexedDB.open("portfolio-admin", 1);
+      open.onupgradeneeded = function () {
+        open.result.createObjectStore("draft");
+      };
+      open.onerror = function () {
+        reject(open.error);
+      };
+      open.onsuccess = function () {
+        var tx = open.result.transaction("draft", mode);
+        var req = run(tx.objectStore("draft"));
+        tx.oncomplete = function () {
+          open.result.close();
+          resolve(req.result);
+        };
+        tx.onabort = tx.onerror = function () {
+          open.result.close();
+          reject(tx.error);
+        };
+      };
+    });
+  }
+
+  var draftReady = draftStore("readonly", function (os) {
+    return os.get("data");
+  })
+    .then(function (draft) {
+      if (
+        draft &&
+        (draft.savedAt || 0) > (data.savedAt || 0) &&
+        (draft.publishedAt || 0) >= (data.publishedAt || 0)
+      ) {
+        data = draft;
+      }
+    })
+    .catch(function () {});
+
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
   function persist() {
     if (!isSignedIn()) return false;
+    data.savedAt = Date.now();
+    var small = true;
     try {
       store.save(data);
-      updateStorageMeter();
-      return true;
     } catch (err) {
-      updateStorageMeter();
-      return false;
+      small = false;
     }
+    draftStore("readwrite", function (os) {
+      return os.put(data, "data");
+    })
+      .then(function () {
+        /* Too big for localStorage: drop the old copy so it cannot be mistaken for the latest. */
+        if (!small) localStorage.removeItem("talha-portfolio-content-v1");
+      })
+      .catch(function () {
+        if (!small) status("settings", "Could not save in this browser. Publish now, before closing this page.", false);
+      });
+    updateStorageMeter();
+    return true;
   }
 
   function commit(statusKey) {
@@ -159,6 +209,10 @@
   }
 
   function showAdmin() {
+    draftReady.then(openAdmin);
+  }
+
+  function openAdmin() {
     updateStorageMeter();
     if (loginWrap) loginWrap.classList.add("hidden");
     adminView.classList.remove("hidden");
@@ -359,6 +413,47 @@
     };
   }
 
+  var modelJob = 0;
+
+  document.getElementById("work-model-remove").addEventListener("click", function () {
+    modelJob++;
+    document.getElementById("work-model").value = "";
+    document.getElementById("work-model-file").value = "";
+    status("model", "Removed. Save the work, then Publish.", true);
+  });
+
+  document.getElementById("work-model-file").addEventListener("change", function () {
+    var input = this;
+    var file = input.files[0];
+    if (!file || !isSignedIn()) return;
+    var token = document.getElementById("github-token").value.trim();
+    var problem = !token
+      ? "First paste your GitHub token in Settings, then choose the file again."
+      : !/\.stl$/i.test(file.name)
+        ? "Choose an .stl file."
+        : file.size > 25 * 1048576
+          ? "This file is over 25 MB. Export the STL with a coarser resolution."
+          : "";
+    if (problem) {
+      input.value = "";
+      status("model", problem, false);
+      return;
+    }
+    var job = ++modelJob;
+    status("model", "Uploading… wait before saving.", true);
+    window.PortfolioUploadModel(file, token)
+      .then(function (path) {
+        if (job !== modelJob) return;
+        document.getElementById("work-model").value = path;
+        status("model", "Uploaded. Now save the work, then Publish.", true);
+      })
+      .catch(function (err) {
+        if (job !== modelJob) return;
+        input.value = "";
+        status("model", err.message || "Upload failed.", false);
+      });
+  });
+
   function showList() {
     document.getElementById("works-list-view").classList.remove("hidden");
     document.getElementById("work-editor-view").classList.add("hidden");
@@ -383,6 +478,10 @@
     document.getElementById("work-software").value = project.software || "";
     document.getElementById("work-live").value = project.liveUrl || "";
     document.getElementById("work-source").value = project.sourceUrl || "";
+    document.getElementById("work-model").value = project.model || "";
+    document.getElementById("work-model-file").value = "";
+    modelJob++;
+    status("model", "", true);
     document.getElementById("work-gallery-heading").value = project.galleryHeading || "";
     document.getElementById("work-gallery-lead").value = project.galleryLead || "";
     document.getElementById("work-image-file").value = "";
@@ -742,6 +841,7 @@
       gallery: collectGallery(),
       liveUrl: document.getElementById("work-live").value.trim(),
       sourceUrl: document.getElementById("work-source").value.trim(),
+      model: document.getElementById("work-model").value,
     };
     var prevProjects = data.projects.slice();
     if (editingIndex < 0) data.projects.unshift(project);
@@ -921,6 +1021,9 @@
       return;
     }
     data = store.reset();
+    draftStore("readwrite", function (os) {
+      return os.delete("data");
+    });
     fillAll();
     renderWorks();
     showList();

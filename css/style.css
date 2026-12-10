@@ -1633,3 +1633,6 @@ body.page-detail {
 .form-row textarea {
   box-shadow: inset 0 2px 5px rgba(22, 32, 51, 0.07);
 }
+
+.detail-model { height: 420px; margin: 1.5rem 0; overflow: hidden; display: grid; place-items: center; }
+.detail-model.hidden { display: none; }

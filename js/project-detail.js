@@ -26,6 +26,8 @@
   img.alt = data.imageAlt || data.title || "";
   document.getElementById("detail-overview").textContent = data.overview || "";
 
+  if (data.model) window.showModel(data.model);
+
   var ul = document.getElementById("detail-features");
   ul.innerHTML = "";
   (data.features || []).forEach(function (f) {

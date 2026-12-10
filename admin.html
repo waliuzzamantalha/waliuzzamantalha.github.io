@@ -224,6 +224,13 @@
                 <img id="work-image-preview" class="preview-thumb hidden" alt="Cover preview" />
               </div>
               <div class="form-row">
+                <label for="work-model-file">3D model (.stl)</label>
+                <input id="work-model-file" type="file" accept=".stl" />
+                <input id="work-model" type="text" readonly placeholder="No 3D model" />
+                <button class="btn btn-outline btn-small" type="button" id="work-model-remove">Remove 3D model</button>
+                <p class="admin-status" data-status="model"></p>
+              </div>
+              <div class="form-row">
                 <label for="work-image-alt">Cover alt text</label>
                 <input id="work-image-alt" type="text" />
               </div>
@@ -342,6 +349,7 @@
 
   <script src="js/published.js"></script>
   <script src="js/publish.js"></script>
+  <script src="js/upload-model.js"></script>
   <script src="js/portfolio-data.js"></script>
   <script src="js/firebase-config.js"></script>
   <script type="module" src="js/firebase-auth.js"></script>
