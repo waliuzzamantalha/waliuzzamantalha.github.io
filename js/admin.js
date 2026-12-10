@@ -817,6 +817,42 @@
       });
   });
 
+  document.getElementById("publish-site").addEventListener("click", function () {
+    if (!isSignedIn()) return;
+    var btn = this;
+    var token = document.getElementById("github-token").value.trim();
+    if (!token) {
+      status("publish", "Paste your GitHub token first.", false);
+      return;
+    }
+    setBusy(btn, true, "Publish to website", "Publishing…");
+    window.PortfolioPublish(data, token, function (msg) {
+      status("publish", msg, true);
+    })
+      .then(function (result) {
+        (function walk(o) {
+          Object.keys(o).forEach(function (k) {
+            var v = o[k];
+            if (typeof v === "string") {
+              if (result.map[v]) o[k] = result.map[v];
+            } else if (v && typeof v === "object") walk(v);
+          });
+        })(data);
+        data.publishedAt = result.publishedAt;
+        if (commit("publish")) {
+          fillAll();
+          renderWorks();
+          status("publish", "Published. The website updates in 1–2 minutes; images may look missing until then.", true);
+        }
+      })
+      .catch(function (err) {
+        status("publish", err.message || "Could not publish.", false);
+      })
+      .then(function () {
+        setBusy(btn, false, "Publish to website", "Publishing…");
+      });
+  });
+
   document.getElementById("export-json").addEventListener("click", function () {
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     var a = document.createElement("a");

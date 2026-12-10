@@ -470,8 +470,12 @@
   function load() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return clone(DEFAULTS);
-      var parsed = JSON.parse(raw);
+      var published = window.PUBLISHED_CONTENT;
+      var parsed = raw ? JSON.parse(raw) : null;
+      if (published && (!parsed || (published.publishedAt || 0) > (parsed.publishedAt || 0))) {
+        parsed = clone(published);
+      }
+      if (!parsed) return clone(DEFAULTS);
       if (!parsed || typeof parsed !== "object") return clone(DEFAULTS);
       if (!Array.isArray(parsed.projects)) parsed.projects = clone(DEFAULTS.projects);
       if (!parsed.skills || parsed.skills.schema !== 2) parsed.skills = clone(DEFAULTS.skills);
